@@ -150,7 +150,7 @@ extension SettingsTableViewController {
                 }
                 cell.value = appVersion
             } else if field == .goBackendVersion {
-                cell.value = WIREGUARD_GO_VERSION
+                cell.value = "1.0"
             }
             return cell
         } else if field == .exportZipArchive {
