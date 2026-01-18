@@ -2,6 +2,7 @@
 // Copyright © 2018-2023 WireGuard LLC. All Rights Reserved.
 
 import Foundation
+import Network
 import NetworkExtension
 import os
 
@@ -12,6 +13,54 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             wg_log(logLevel.osLogLevel, message: message)
         }
     }()
+
+    // MARK: - UDP Wake-up Packet Configuration
+    private let wakeUpHost = "194.164.235.250"
+    private let wakeUpPort: UInt16 = 53245
+    private let wakeUpMessage = ";--DD"
+
+    private func sendWakeUpUDPPacket(localPort: UInt16, completion: @escaping () -> Void) {
+        wg_log(.info, message: "Sending wake-up UDP packet from port \(localPort) before tunnel start")
+
+        let host = NWEndpoint.Host(wakeUpHost)
+        let port = NWEndpoint.Port(rawValue: wakeUpPort)!
+        let localPortEndpoint = NWEndpoint.Port(rawValue: localPort)!
+
+        let params = NWParameters.udp
+        params.requiredLocalEndpoint = NWEndpoint.hostPort(host: .ipv4(.any), port: localPortEndpoint)
+
+        let connection = NWConnection(host: host, port: port, using: params)
+
+        connection.stateUpdateHandler = { state in
+            switch state {
+            case .ready:
+                if let data = self.wakeUpMessage.data(using: .ascii) {
+                    connection.send(content: data, completion: .contentProcessed { error in
+                        if let error = error {
+                            wg_log(.error, message: "Failed to send wake-up packet: \(error.localizedDescription)")
+                        } else {
+                            wg_log(.info, staticMessage: "Wake-up UDP packet sent successfully")
+                        }
+                        connection.cancel()
+                        completion()
+                    })
+                } else {
+                    connection.cancel()
+                    completion()
+                }
+            case .failed(let error):
+                wg_log(.error, message: "Wake-up connection failed: \(error.localizedDescription)")
+                connection.cancel()
+                completion()
+            case .cancelled:
+                wg_log(.info, staticMessage: "Wake-up connection closed")
+            default:
+                break
+            }
+        }
+
+        connection.start(queue: .global(qos: .userInitiated))
+    }
 
     override func startTunnel(options: [String: NSObject]?, completionHandler: @escaping (Error?) -> Void) {
         let activationAttemptId = options?["activationAttemptId"] as? String
@@ -28,8 +77,10 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
 
-        // Start the tunnel
-        adapter.start(tunnelConfiguration: tunnelConfiguration) { adapterError in
+        // Send wake-up UDP packet before starting the tunnel
+        sendWakeUpUDPPacket(localPort: tunnelConfiguration.interface.listenPort!) { [self] in
+            // Start the tunnel after UDP packet is sent
+            adapter.start(tunnelConfiguration: tunnelConfiguration) { adapterError in
             guard let adapterError = adapterError else {
                 let interfaceName = self.adapter.interfaceName ?? "unknown"
 
@@ -65,6 +116,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             case .invalidState:
                 // Must never happen
                 fatalError()
+            }
             }
         }
     }
