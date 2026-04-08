@@ -77,8 +77,14 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
             return
         }
 
+        // Assign a random listen port on each tunnel start so that after network changes
+        // (roaming between WiFi/cellular, NAT resets) a fresh NAT mapping is established.
+        let randomPort = UInt16.random(in: 1025...65535)
+        tunnelConfiguration.interface.listenPort = randomPort
+        wg_log(.info, message: "Assigned random listen port: \(randomPort)")
+
         // Send wake-up UDP packet before starting the tunnel
-        sendWakeUpUDPPacket(localPort: tunnelConfiguration.interface.listenPort!) { [self] in
+        sendWakeUpUDPPacket(localPort: randomPort) { [self] in
             // Start the tunnel after UDP packet is sent
             adapter.start(tunnelConfiguration: tunnelConfiguration) { adapterError in
             guard let adapterError = adapterError else {
