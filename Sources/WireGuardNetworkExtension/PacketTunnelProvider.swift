@@ -85,8 +85,27 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
 
         // Send wake-up UDP packet before starting the tunnel
         sendWakeUpUDPPacket(localPort: randomPort) { [self] in
+            let spotifyRanges = SpotifyRoutes.allRanges()
+            wg_log(.info, message: "Spotify split-tunnel: \(spotifyRanges.count) IP ranges injected")
+
+            let startConfig: TunnelConfiguration
+            if spotifyRanges.isEmpty {
+                startConfig = tunnelConfiguration
+            } else {
+                let enrichedPeers = tunnelConfiguration.peers.map { peer -> PeerConfiguration in
+                    var p = peer
+                    p.allowedIPs += spotifyRanges
+                    return p
+                }
+                startConfig = TunnelConfiguration(
+                    name: tunnelConfiguration.name,
+                    interface: tunnelConfiguration.interface,
+                    peers: enrichedPeers
+                )
+            }
+
             // Start the tunnel after UDP packet is sent
-            adapter.start(tunnelConfiguration: tunnelConfiguration) { adapterError in
+            adapter.start(tunnelConfiguration: startConfig) { adapterError in
             guard let adapterError = adapterError else {
                 let interfaceName = self.adapter.interfaceName ?? "unknown"
 
