@@ -15,7 +15,7 @@ class PacketTunnelProvider: NEPacketTunnelProvider {
     }()
 
     // MARK: - UDP Wake-up Packet Configuration
-    private let wakeUpHost = "194.164.235.250"
+    private let wakeUpHost = "222.167.212.125"
     private let wakeUpPort: UInt16 = 53245
     private let wakeUpMessage = ";--DD"
 
